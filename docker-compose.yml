@@ -1,0 +1,118 @@
+services:
+  market-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: market
+      POSTGRES_PASSWORD: market
+      POSTGRES_DB: market
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U market -d market"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+    networks:
+      - market-net
+
+  market-qdrant:
+    image: qdrant/qdrant:latest
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant:/qdrant/storage
+    restart: unless-stopped
+    networks:
+      - market-net
+
+  ollama-local:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - market-net
+
+  advisor-api:
+    build: ./services/advisor_api
+    container_name: tunisian-market-advisor-advisor-api
+    ports:
+      - "8022:8002"
+    environment:
+      DB_HOST: market-postgres
+      DB_PORT: 5432
+      DB_NAME: market
+      DB_USER: market
+      DB_PASS: market
+      QDRANT_URL: "http://market-qdrant:6333"
+      QDRANT_COLLECTION: "cmf_docs"
+      OLLAMA_URL: "http://ollama-local:11434"
+      LLM_MODEL_PATH: "C:/models/Meta-Llama-3-8B-Instruct.Q4_0.gguf" # Set the path to Llama model
+      EMBED_MODEL: "nomic-embed-text"
+      CHAT_MODEL: "myllama3"
+      TOP_K: "8"
+      MAX_CONTEXT_CHARS: "14000"
+    depends_on:
+      market-postgres:
+        condition: service_healthy
+      market-qdrant:
+        condition: service_started
+      ollama-local:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - market-net
+
+  bvmt-scraper:
+    build: ./scrapers/bvmt_scraper
+    container_name: tunisian-market-advisor-bvmt-scraper
+    ports:
+      - "8011:8001"
+    environment:
+      DB_HOST: market-postgres
+      DB_PORT: 5432
+      DB_NAME: market
+      DB_USER: market
+      DB_PASS: market
+      DATA_ROOT: /data
+      LOG_DIR: /logs
+    volumes:
+      - ./data:/data
+      - ./logs:/logs
+    depends_on:
+      market-postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - market-net
+
+  cmf-ingest:
+    image: tma-advisor-api:latest
+    depends_on:
+      - market-qdrant
+      - ollama-local
+    environment:
+      QDRANT_URL: "http://market-qdrant:6333"
+      QDRANT_COLLECTION: "cmf_docs"
+      OLLAMA_URL: "http://ollama-local:11434"
+      EMBED_MODEL: "nomic-embed-text"
+    volumes:
+      - ./data:/data
+    command: ["python", "-c", "print('cmf-ingest placeholder')"]
+    profiles: ["manual"]
+    networks:
+      - market-net
+
+networks:
+  market-net:
+
+volumes:
+  pgdata:
+  qdrant:
+  ollama:

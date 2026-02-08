@@ -1,0 +1,7 @@
+fastapi==0.115.6
+uvicorn[standard]==0.32.1
+requests==2.32.3
+sqlalchemy==2.0.36
+psycopg2-binary==2.9.9
+python-multipart==0.0.12
+pandas==2.2.3
